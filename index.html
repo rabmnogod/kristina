@@ -671,97 +671,147 @@ footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 2
 </svg>
 
 <script>
-/* ===== 3D-многоэтажка на canvas: собирается по этажам и медленно вращается (без библиотек) ===== */
+/* ===== 3D-дом на круглой подставке: витрины, балконы, пентхаус, деревья. Собирается по этажам и медленно вращается (canvas, без библиотек) ===== */
 (function(){
   const cv=document.getElementById('tower'); if(!cv||!cv.getContext) return;
   const ctx=cv.getContext('2d');
-  const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches || /HeadlessChrome/.test(navigator.userAgent); /* для снимков экрана — сразу готовый дом */
-  const VOL=[ /* объёмы: центр, ширина, глубина, этажи с … по, вид */
-    {cx:0,cz:0,w:6,d:6,f0:0,f1:2,k:'podium'},
-    {cx:-.2,cz:.2,w:4,d:4,f0:2,f1:15,k:'tower'},
-    {cx:-.2,cz:.2,w:2.8,d:2.8,f0:15,f1:16,k:'crown'}];
-  const FLOORS=[]; VOL.forEach(v=>{for(let f=v.f0;f<v.f1;f++) FLOORS.push({v,f});});
-  const N=FLOORS.length;
-  function hash(a,b,c){ const s=Math.sin(a*12.9898+b*78.233+c*37.719)*43758.5453; return s-Math.floor(s); }
-  let W=0,H=0,dpr=1;
-  function size(){ const r=cv.getBoundingClientRect(); dpr=Math.min(2,window.devicePixelRatio||1); W=Math.max(1,r.width); H=Math.max(1,r.height); cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0); }
-  const PHI=.36, D=46, cp=Math.cos(PHI), sp=Math.sin(PHI);
-  let F=1, BASE=0;
-  function fit(){ F=Math.min(H*.80*D/(16.3*cp), W*.9*D/9); BASE=H*.86; }
-  function proj(x,y,z,a){ const ca=Math.cos(a), sa=Math.sin(a); const X=x*ca-z*sa, Z=x*sa+z*ca; const up=y*cp+Z*sp, dep=Z*cp-y*sp+D; return [W/2+F*X/dep, BASE-F*up/dep, X, up, dep]; }
-  function poly(p,fill,stroke){ ctx.beginPath(); ctx.moveTo(p[0][0],p[0][1]); for(let i=1;i<p.length;i++) ctx.lineTo(p[i][0],p[i][1]); ctx.closePath(); if(fill){ctx.fillStyle=fill; ctx.fill();} if(stroke){ctx.strokeStyle=stroke; ctx.lineWidth=1; ctx.stroke();} }
-  function shade(base,k){ return `rgb(${Math.round(base[0]*k)},${Math.round(base[1]*k)},${Math.round(base[2]*k)})`; }
-  const LIGHT=[-.62,-.78];
-  function drawBox(x0,x1,z0,z1,y0,y1,a,opt){
-    /* 4 боковые грани: нормали -z,+x,+z,-x */
-    const faces=[
-      {n:[0,-1],p:[[x0,z0],[x1,z0]]},{n:[1,0],p:[[x1,z0],[x1,z1]]},{n:[0,1],p:[[x1,z1],[x0,z1]]},{n:[-1,0],p:[[x0,z1],[x0,z0]]}];
-    const ca=Math.cos(a), sa=Math.sin(a);
-    faces.forEach((fc,fi)=>{
-      const nx=fc.n[0]*ca-fc.n[1]*sa, nz=fc.n[0]*sa+fc.n[1]*ca;
-      const mx=(fc.p[0][0]+fc.p[1][0])/2, mz=(fc.p[0][1]+fc.p[1][1])/2, my=(y0+y1)/2;
-      const c=proj(mx,my,mz,a); /* видимость: нормаль смотрит на камеру */
-      const nvX=nx, nvY=nz*sp, nvZ=nz*cp;
-      if(-(nvX*c[2]+nvY*c[3]+nvZ*c[4])<=0) return;
-      const lit=.74+.26*Math.max(0,-(nx*LIGHT[0]+nz*LIGHT[1]));
-      const A=fc.p[0],B=fc.p[1];
-      const q=[proj(A[0],y0,A[1],a),proj(B[0],y0,B[1],a),proj(B[0],y1,B[1],a),proj(A[0],y1,A[1],a)];
-      poly(q,shade(opt.wall,lit),opt.edge);
-      if(opt.win) opt.win(A,B,y0,y1,fi,lit);
-    });
-    const top=[proj(x0,y1,z0,a),proj(x1,y1,z0,a),proj(x1,y1,z1,a),proj(x0,y1,z1,a)];
-    poly(top,shade(opt.top||opt.wall,1.02),opt.edge);
-  }
-  function quadOnFace(A,B,y0,y1,u0,u1,v0,v1,a){
-    const lx=t=>A[0]+(B[0]-A[0])*t, lz=t=>A[1]+(B[1]-A[1])*t;
-    return [proj(lx(u0),y0+(y1-y0)*v0,lz(u0),a),proj(lx(u1),y0+(y1-y0)*v0,lz(u1),a),proj(lx(u1),y0+(y1-y0)*v1,lz(u1),a),proj(lx(u0),y0+(y1-y0)*v1,lz(u0),a)];
-  }
-  let ang=.7, t0=performance.now(), last=t0, flick=0;
-  function frame(now){
-    const t=(now-t0)/1000, dt=Math.min(.05,(now-last)/1000); last=now;
-    if(!reduce) ang+=dt*.16;
-    if(now-flick>900){ flick=now; seed=(seed+1)%997; }
-    ctx.clearRect(0,0,W,H);
-    /* тень и сетка участка */
-    const g=ctx.createRadialGradient(W/2,BASE,4,W/2,BASE,W*.5); g.addColorStop(0,'rgba(0,0,0,.45)'); g.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle=g; ctx.beginPath(); ctx.ellipse(W/2,BASE+4,W*.48,W*.12,0,0,Math.PI*2); ctx.fill();
-    ctx.lineWidth=1;
-    for(let i=-6;i<=6;i+=1.5){ const a1=proj(i,0,-6,ang),b1=proj(i,0,6,ang),a2=proj(-6,0,i,ang),b2=proj(6,0,i,ang);
-      ctx.strokeStyle='rgba(214,0,28,.28)'; ctx.beginPath(); ctx.moveTo(a1[0],a1[1]); ctx.lineTo(b1[0],b1[1]); ctx.moveTo(a2[0],a2[1]); ctx.lineTo(b2[0],b2[1]); ctx.stroke(); }
-    FLOORS.forEach((it,i)=>{
-      let k=reduce?1:Math.min(1,Math.max(0,(t-.2-i*.09)/.45)); if(k<=0) return;
-      const e=1-Math.pow(1-k,3), off=(1-e)*2.4;
-      ctx.globalAlpha=k;
-      const v=it.v, y0=it.f+off, y1=it.f+1+off, x0=v.cx-v.w/2, x1=v.cx+v.w/2, z0=v.cz-v.d/2, z1=v.cz+v.d/2;
-      if(v.k==='podium'){
-        drawBox(x0,x1,z0,z1,y0,y1,ang,{wall:[72,72,72],top:[90,90,90],edge:'rgba(255,255,255,.08)',win:(A,B,a0,a1,fi,lit)=>{
-          poly(quadOnFace(A,B,a0,a1,.05,.95,.12,.9,ang),it.f===0?'rgba(255,200,107,.85)':'rgba(255,214,150,.55)');
-          if(it.f===1) poly(quadOnFace(A,B,a0,a1,0,1,.86,1,ang),'#D6001C');
-          for(let u=.05;u<=.951;u+=.15) { const s=quadOnFace(A,B,a0,a1,u,u+.008,.12,.9,ang); poly(s,'rgba(40,40,40,.7)'); }
-        }});
+  const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches || /HeadlessChrome/.test(navigator.userAgent); /* без движения — сразу готовый дом */
+  /* цвета — только из палитры страницы: красный, белый, графит, тёплый свет окон */
+  const WHITE=[248,246,244], LIGHT=[224,222,220], GREY=[150,150,152], GRAPH=[74,74,77], INK=[44,44,47], RED=[214,0,28], DRED=[158,0,22], GLASS=[62,71,82];
+  const WARM=[[255,212,134],[255,200,107],[255,230,182],[246,182,92]];
+  const CROWNS=[[206,18,42],[164,8,30],[226,64,74],[240,226,222]];
+  const PHI=.34, D=46, cp=Math.cos(PHI), sp=Math.sin(PHI);
+  const R=5.5, PH=3.05, TH=2.3, PEN=1.7, Y1=1.55, FH=1.05, NF=11, Y2=Y1+FH*NF, Y3=Y2+1.15, TOP=16;
+  const SIDES=[[0,-1],[1,0],[0,1],[-1,0]];
+  let W=0,H=0,F=1,BASE=0,U=1, ca=1,sa=0,T=0;
+  const hash=(a,b,c)=>{ const s=Math.sin(a*12.9898+b*78.233+c*37.719)*43758.5453; return s-Math.floor(s); };
+  const rgb=(c,k)=>`rgb(${Math.min(255,c[0]*k)|0},${Math.min(255,c[1]*k)|0},${Math.min(255,c[2]*k)|0})`;
+  function size(){ const r=cv.getBoundingClientRect(), dpr=Math.min(2,window.devicePixelRatio||1); W=Math.max(1,r.width); H=Math.max(1,r.height); cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+    BASE=H*.872; F=Math.min((BASE-H*.012)*(D-TOP*sp)/(TOP*cp), W*.49*(D-1)/R); U=F/D; }
+  function proj(x,y,z){ const X=x*ca-z*sa, Z=x*sa+z*ca, dep=Z*cp-y*sp+D; return [W/2+F*X/dep, BASE-F*(y*cp+Z*sp)/dep, dep]; }
+  function poly(p,fill,line,lw){ ctx.beginPath(); ctx.moveTo(p[0][0],p[0][1]); for(let i=1;i<p.length;i++) ctx.lineTo(p[i][0],p[i][1]); ctx.closePath();
+    if(fill){ ctx.fillStyle=fill; ctx.fill(); } if(line){ ctx.strokeStyle=line; ctx.lineWidth=lw||.6; ctx.stroke(); } }
+  function seg(a,b,c,w){ ctx.strokeStyle=c; ctx.lineWidth=w; ctx.beginPath(); ctx.moveTo(a[0],a[1]); ctx.lineTo(b[0],b[1]); ctx.stroke(); }
+  /* грань коробки: n — куда смотрит, точка задаётся долей ширины u, высотой y и выносом d */
+  function face(i,x0,x1,z0,z1){ const n=SIDES[i], A=[[x0,z0],[x1,z0],[x1,z1],[x0,z1]][i], B=[[x1,z0],[x1,z1],[x0,z1],[x0,z0]][i];
+    const nx=n[0]*ca-n[1]*sa, nz=n[0]*sa+n[1]*ca, m=proj((A[0]+B[0])/2,0,(A[1]+B[1])/2);
+    const X=(m[0]-W/2)*m[2]/F, Z=((A[0]+B[0])/2)*sa+((A[1]+B[1])/2)*ca;
+    return {i,n,A,B,vis:-(nx*X+nz*(Z+D*cp))>0, k:.64+.40*Math.max(0,-nx*.62-nz*.78)+.05*Math.max(0,nx), z:Z,
+      pt:(u,y,d)=>proj(A[0]+(B[0]-A[0])*u+n[0]*(d||0), y, A[1]+(B[1]-A[1])*u+n[1]*(d||0))}; }
+  const faces=(x0,x1,z0,z1)=>[0,1,2,3].map(i=>face(i,x0,x1,z0,z1));
+  const quad=(f,u0,u1,y0,y1,d)=>[f.pt(u0,y0,d),f.pt(u1,y0,d),f.pt(u1,y1,d),f.pt(u0,y1,d)];
+  function box(x0,x1,z0,z1,y0,y1,c,top){ for(const f of faces(x0,x1,z0,z1)) if(f.vis){ const s=rgb(c,f.k); poly(quad(f,0,1,y0,y1),s,s); }
+    const t=rgb(top||c,1.03); poly([proj(x0,y1,z0),proj(x1,y1,z0),proj(x1,y1,z1),proj(x0,y1,z1)],t,t); }
+  function boxOn(f,u0,u1,d0,d1,y0,y1,c,top){ const P=(u,d)=>[f.A[0]+(f.B[0]-f.A[0])*u+f.n[0]*d, f.A[1]+(f.B[1]-f.A[1])*u+f.n[1]*d], a=P(u0,d0), b=P(u1,d1);
+    box(Math.min(a[0],b[0]),Math.max(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[1],b[1]),y0,y1,c,top); }
+  function ball(x,y,z,r,c){ const p=proj(x,y,z), q=r*F/p[2], g=ctx.createRadialGradient(p[0]-q*.35,p[1]-q*.4,q*.1,p[0],p[1],q); g.addColorStop(0,rgb(c,1.22)); g.addColorStop(.55,rgb(c,.95)); g.addColorStop(1,rgb(c,.58));
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(p[0],p[1],q,0,7); ctx.fill(); }
+  function glow(p,r,c,a){ const g=ctx.createRadialGradient(p[0],p[1],0,p[0],p[1],r); g.addColorStop(0,`rgba(${c},${a})`); g.addColorStop(1,`rgba(${c},0)`); ctx.fillStyle=g; ctx.beginPath(); ctx.arc(p[0],p[1],r,0,7); ctx.fill(); }
+  function ring(r,y){ const p=[]; for(let i=0;i<56;i++){ const a=i/56*Math.PI*2; p.push(proj(Math.cos(a)*r,y,Math.sin(a)*r)); } return p; }
+  /* окно: рама, стекло со светом или бликом, штора, импост, отлив */
+  function win(f,u0,u1,y0,y1,id,frame,split){
+    const fu=.035/(2*TH), on=hash(id,f.i,3+Math.floor((T+hash(id,f.i,9)*40)/18))>.5, w=WARM[hash(id,f.i,5)*4|0];
+    poly(quad(f,u0-fu,u1+fu,y0-.035,y1+.035),rgb(frame,f.k));
+    if(on){ const q=quad(f,u0,u1,y0,y1), g=ctx.createLinearGradient(0,q[3][1],0,q[0][1]); g.addColorStop(0,rgb(w,1.04)); g.addColorStop(1,rgb(w,.8)); poly(q,g);
+      const s=u0+(u1-u0)*(.2+.14*hash(id,f.i,7)); poly(quad(f,u0,s,y0,y1),'rgba(255,255,255,.34)'); if(U>20) poly(quad(f,u1-(s-u0)*.7,u1,y0,y1),'rgba(255,255,255,.26)'); }
+    else { poly(quad(f,u0,u1,y0,y1),rgb(GLASS,f.k*1.05)); const m=u0+(u1-u0)*.62; poly([f.pt(u0,y1),f.pt(m,y1),f.pt(u0+(u1-u0)*.12,y0),f.pt(u0,y0)],'rgba(255,255,255,.17)'); }
+    if(split) seg(f.pt((u0+u1)/2,y0),f.pt((u0+u1)/2,y1),rgb(frame,f.k),Math.max(.6,U*.035));
+    if(U>20) poly(quad(f,u0-fu*1.6,u1+fu*1.6,y0-.075,y0-.035),rgb(LIGHT,f.k*1.06)); }
+  function balcony(f,u0,u1,y,red,id){
+    const d=.52; poly(quad(f,u0,u1,y-.26,y-.05),'rgba(20,20,24,.22)');
+    boxOn(f,u0,u1,0,d,y-.06,y+.03,LIGHT,WHITE);
+    const sides=[u0,u1].map(u=>[f.pt(u,y+.03),f.pt(u,y+.03,d),f.pt(u,y+.44,d),f.pt(u,y+.44)]), fr=quad(f,u0,u1,y+.03,y+.44,d);
+    if(U>20&&hash(id,f.i,11)>.55) for(let i=0;i<3;i++){ const u=u0+(u1-u0)*(.16+i*.1), q=f.pt(u,y+.3,d*.7); ctx.fillStyle=rgb(CROWNS[i%3],f.k*1.1); ctx.beginPath(); ctx.arc(q[0],q[1],U*.11,0,7); ctx.fill(); }
+    const c=red?`rgba(${RED.map(v=>v*Math.min(1,f.k+.06)|0)},.94)`:'rgba(226,234,240,.36)'; sides.forEach(s=>poly(s,c)); poly(fr,c);
+    if(!red) poly([f.pt(u0,y+.44,d),f.pt(u0+(u1-u0)*.34,y+.44,d),f.pt(u0+(u1-u0)*.16,y+.03,d),f.pt(u0,y+.03,d)],'rgba(255,255,255,.28)');
+    const rail=red?rgb(DRED,f.k):rgb(WHITE,f.k), lw=Math.max(.8,U*.05); seg(fr[3],fr[2],rail,lw); sides.forEach(s=>seg(s[2],s[3],rail,lw*.8)); }
+  function site(){
+    const b=proj(0,-.5,0); ctx.save(); ctx.translate(b[0],b[1]); ctx.scale(1,.36); glow([0,0],U*7.4,'0,0,0',.55); ctx.restore();
+    for(let y=-.42;y<-.1;y+=.08) poly(ring(R,y),rgb(INK,.72)); for(let y=-.1;y<-.02;y+=.04) poly(ring(R,y),rgb(RED,.92));
+    const top=ring(R-.02,0), g=ctx.createLinearGradient(W/2-U*R,0,W/2+U*R,0); g.addColorStop(0,rgb(GRAPH,1.35)); g.addColorStop(1,rgb(GRAPH,.82)); poly(top,g);
+    ctx.save(); ctx.beginPath(); top.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.clip();
+    poly(ring(R-.32,0),null,'rgba(255,255,255,.30)',Math.max(.6,U*.035));
+    /* плитка вокруг дома и дорожки к входам */
+    const e=PH+.5; poly([proj(-e,0,-e),proj(e,0,-e),proj(e,0,e),proj(-e,0,e)],rgb(GREY,.86));
+    for(let i=-3;i<=3;i++){ seg(proj(i*1.15,0,-e),proj(i*1.15,0,e),'rgba(44,44,47,.28)',.6); seg(proj(-e,0,i*1.15),proj(e,0,i*1.15),'rgba(44,44,47,.28)',.6); }
+    for(const f of faces(-e,e,-e,e)) poly([f.pt(.42,0),f.pt(.58,0),f.pt(.58,0,3),f.pt(.42,0,3)],rgb(LIGHT,.86));
+    /* тень дома и тёплый свет витрин */
+    const ox=1.7*ca+1.0*sa, oz=-1.7*sa+1.0*ca, s=[[-PH,-PH],[PH,-PH],[PH,PH],[-PH,PH]]; poly(s.map(q=>proj(q[0]+ox,0,q[1]+oz)),'rgba(18,18,20,.40)');
+    const c=proj(0,0,0); ctx.translate(c[0],c[1]); ctx.scale(1,.4); glow([0,0],U*5.2,'255,200,107',.34); ctx.restore(); }
+  function tree(x,z,h,c){ seg(proj(x,0,z),proj(x,h*.6,z),rgb(INK,1),Math.max(1,U*.09)); const s=proj(x,0,z); ctx.fillStyle='rgba(18,18,20,.3)'; ctx.beginPath(); ctx.ellipse(s[0]+U*.12,s[1],U*.36,U*.13,0,0,7); ctx.fill();
+    ball(x-.13,h*.66,z+.08,h*.27,c); ball(x+.15,h*.72,z-.06,h*.25,c); ball(x,h*.9,z,h*.24,c); }
+  const bush=(x,z,y,r,c)=>{ ball(x,y+r*.7,z,r,c); };
+  function lamp(x,z){ const p=proj(x,1.5,z); seg(proj(x,0,z),p,rgb(LIGHT,.8),Math.max(.8,U*.05)); glow(p,U*.62,'255,214,140',.75); ctx.fillStyle='#FFF0CF'; ctx.beginPath(); ctx.arc(p[0],p[1],Math.max(1,U*.1),0,7); ctx.fill(); }
+  function car(x,z,c,alongX){ const a=alongX?.52:.24, b=alongX?.24:.52; box(x-a,x+a,z-b,z+b,.07,.26,c); box(x-a*.55,x+a*.5,z-b*(alongX?.85:.55),z+b*(alongX?.85:.5),.26,.43,GLASS,c); }
+  const YARD=[]; /* двор: деревья, кусты, фонари, машины */
+  [[-1.9,0],[1.75,3],[-.95,1]].forEach(([s,c],j)=>SIDES.forEach((n,i)=>{ const r=j===2?4.75:4.35+(i%2)*.12, t=s*(i%2?-1:1); if(j===2&&i%2) return;
+    const x=n[0]*r-n[1]*t, z=n[1]*r+n[0]*t; YARD.push({x,z,f:()=>tree(x,z,1.5+.35*hash(i,j,2),CROWNS[(c+i)%4])}); }));
+  [[3.45,3.45],[-3.45,3.45],[3.45,-3.45],[-3.45,-3.45]].forEach(([x,z])=>YARD.push({x,z,f:()=>lamp(x,z)}));
+  [[4.25,.95,RED,0],[-4.25,-1.0,WHITE,0],[4.25,-.95,GREY,0]].forEach(([x,z,c,a])=>YARD.push({x,z,f:()=>car(x,z,c,a)}));
+  SIDES.forEach((n,i)=>[-1,1].forEach(s=>{ const r=4.5,t=s*.78; if(i%2) return; const x=n[0]*r-n[1]*t, z=n[1]*r+n[0]*t; YARD.push({x,z,f:()=>bush(x,z,0,.24,CROWNS[1])}); }));
+  const TERR=[]; /* зелень на террасе */
+  SIDES.forEach((n,i)=>[-2.4,-1.2,0,1.2,2.4].forEach((t,j)=>{ const r=2.72, x=n[0]*r-n[1]*t, z=n[1]*r+n[0]*t; TERR.push({x,z,f:()=>bush(x,z,Y1,.2+.05*hash(i,j,1),CROWNS[(i+j)%4])}); }));
+  /* предметы за домом рисуем раньше дома, перед домом — позже */
+  function split(list,fs,h,front){ return list.filter(o=>fs.some(f=>f.vis&&o.x*f.n[0]+o.z*f.n[1]>h)===front).sort((a,b)=>(b.x*sa+b.z*ca)-(a.x*sa+a.z*ca)).forEach(o=>o.f()); }
+  function podium(){
+    box(-PH,PH,-PH,PH,0,Y1,LIGHT,GREY);
+    for(const f of faces(-PH,PH,-PH,PH)) if(f.vis){
+      poly(quad(f,0,1,0,.12),rgb(INK,f.k));
+      for(let b=0;b<5;b++){ const u0=.03+b*.19, u1=u0+.18, q=quad(f,u0,u1,.12,1.12), g=ctx.createLinearGradient(0,q[3][1],0,q[0][1]); g.addColorStop(0,rgb(WARM[2],1)); g.addColorStop(.6,rgb(WARM[1],.98)); g.addColorStop(1,rgb(WARM[3],.82));
+        poly(quad(f,u0-.005,u1+.005,.09,1.16),rgb(INK,f.k)); poly(q,g); poly([f.pt(u0,1.12),f.pt(u0+.1,1.12),f.pt(u0+.04,.12),f.pt(u0,.12)],'rgba(255,255,255,.26)');
+        for(let m=1;m<3;m++) seg(f.pt(u0+.06*m,.12),f.pt(u0+.06*m,1.12),rgb(INK,f.k),Math.max(.6,U*.035)); seg(f.pt(u0,.82),f.pt(u1,.82),rgb(INK,f.k),Math.max(.6,U*.03)); }
+      poly(quad(f,0,1,1.28,1.46),rgb(RED,Math.min(1,f.k+.04)));
+      if(f.i%2===0){ /* вход: ступени, двери, козырёк */
+        boxOn(f,.38,.62,0,.62,0,.07,LIGHT,WHITE); boxOn(f,.40,.60,0,.40,.07,.14,LIGHT,WHITE);
+        poly(quad(f,.415,.585,.14,1.02),rgb(INK,f.k)); poly(quad(f,.425,.496,.16,.98),rgb(WARM[2],1)); poly(quad(f,.504,.575,.16,.98),rgb(WARM[2],1));
+        seg(f.pt(.488,.45),f.pt(.488,.68),rgb(RED,1),Math.max(.8,U*.05)); seg(f.pt(.512,.45),f.pt(.512,.68),rgb(RED,1),Math.max(.8,U*.05));
+        seg(f.pt(.39,.14,.6),f.pt(.39,1.04,.6),rgb(WHITE,f.k),Math.max(.8,U*.05)); seg(f.pt(.61,.14,.6),f.pt(.61,1.04,.6),rgb(WHITE,f.k),Math.max(.8,U*.05));
+        boxOn(f,.37,.63,0,.7,1.04,1.16,RED,[232,30,54]); }
+      else for(const b of [0,1,3,4]){ const u0=.03+b*.19, n=6; /* маркизы в полоску */
+        for(let s=0;s<n;s++){ const a=u0+.18*s/n, e=u0+.18*(s+1)/n, c=rgb(s%2?WHITE:RED,Math.min(1,f.k+.1)); poly([f.pt(a,1.18),f.pt(e,1.18),f.pt(e,.93,.42),f.pt(a,.93,.42)],c,c,.4); poly(quad(f,a,e,.86,.93,.42),rgb(s%2?LIGHT:DRED,f.k+.05)); } }
+    } }
+  function parapet(fs,y,h,vis){ for(const f of fs) if(f.vis===vis){ poly(quad(f,0,1,y,y+h),'rgba(226,234,240,.26)'); seg(f.pt(0,y+h),f.pt(1,y+h),rgb(WHITE,vis?f.k:.7),Math.max(.8,U*.05)); for(let i=0;i<=6;i++) seg(f.pt(i/6,y),f.pt(i/6,y+h),'rgba(255,255,255,.45)',.6); } }
+  function floor(n,off){
+    const y0=Y1+n*FH+off, y1=y0+FH, fs=faces(-TH,TH,-TH,TH).filter(f=>f.vis).sort((a,b)=>b.z-a.z);
+    const t=rgb(LIGHT,1); poly([proj(-TH,y1,-TH),proj(TH,y1,-TH),proj(TH,y1,TH),proj(-TH,y1,TH)],t);
+    fs.forEach(f=>{ const g=.95+.07*n/NF, k=f.k*g; f.k=k; const s=rgb(WHITE,k); poly(quad(f,0,1,y0,y1),s,s);
+      poly(quad(f,0,.045,y0,y1),rgb(GRAPH,k)); poly(quad(f,.955,1,y0,y1),rgb(GRAPH,k));
+      const a=y0+.2, b=y0+.92;
+      if(f.i%2===0){
+        for(const [m,id] of [[0,n*10],[1,n*10+5]]){ const X=(u,v)=>m?[1-v,1-u]:[u,v];
+          poly(quad(f,...X(.07,.415),y0,y1),rgb(LIGHT,k*.97)); let q=X(.085,.2); win(f,q[0],q[1],a,b,id,GRAPH,0); q=X(.225,.4); win(f,q[0],q[1],y0+.06,b,id+1,GRAPH,1); }
+        /* красная лента лестницы со светом */
+        poly(quad(f,.445,.555,y0,y1),rgb(RED,Math.min(1,k+.05))); poly(quad(f,.478,.522,y0+.12,y1-.1),rgb(WARM[2],.98)); seg(f.pt(.478,y0+.52),f.pt(.522,y0+.52),rgb(DRED,1),Math.max(.6,U*.035));
       } else {
-        const crown=v.k==='crown';
-        drawBox(x0,x1,z0,z1,y0,y1,ang,{wall:crown?[214,0,28]:[244,244,244],top:crown?[180,0,24]:[245,245,245],edge:'rgba(0,0,0,.12)',win:crown?null:(A,B,a0,a1,fi,lit)=>{
-          const n=5; for(let c=0;c<n;c++){ const u0=.07+c*(.86/n), u1=u0+.86/n-.06;
-            const on=hash(it.f,fi,c)>.62 || (hash(it.f,fi,c+seed)>.985);
-            poly(quadOnFace(A,B,a0,a1,u0,u1,.22,.86,ang), on?"#FFC86B":shade([58,66,76],lit)); }
-          if(fi===0||fi===2){ poly(quadOnFace(A,B,a0,a1,.42,.58,0,1,ang),'rgba(214,0,28,.85)'); }
-        }});
-        /* плита перекрытия */
-        if(!crown){ const e2=.12; drawBox(x0-e2,x1+e2,z0-e2,z1+e2,y1-.06,y1,ang,{wall:[205,205,205],top:[250,250,250],edge:null}); }
-      }
-      ctx.globalAlpha=1;
-    });
-  }
-  let seed=0, running=false;
-  let pending=false;
-  function loop(){ pending=false; if(!running) return; frame(performance.now()); schedule(); }
+        const sh=n%2; poly(quad(f,sh?.30:.52,sh?.48:.70,y0,y1),rgb(GRAPH,k)); poly(quad(f,sh?.735:.265,sh?.76:.29,y0,y1),rgb(RED,Math.min(1,k+.05)));
+        [[.075,.235,1],[.32,.46,0],[.54,.68,0],[.765+.005,.925,1]].forEach(([u0,u1,sp2],c)=>win(f,u0,u1,a,b,n*10+c+50,(sh?c===1:c===2)?LIGHT:GRAPH,sp2)); }
+      poly(quad(f,0,1,y1-.045,y1),rgb(GREY,k*1.08)); });
+    fs.forEach(f=>{ if(f.i%2===0){ balcony(f,.065,.42,y0+.03,(n+f.i)%4===0,n); balcony(f,.58,.935,y0+.03,(n+f.i)%4===2,n+30); } else if(n%2===0&&n>0) balcony(f,.505,.715,y0+.03,n%4===2,n+60); }); }
+  function roof(off,blink){
+    const y=Y2+off, c=TH+.12; box(-c,c,-c,c,y-.02,y+.12,WHITE,GREY); const fs=faces(-TH,TH,-TH,TH); parapet(fs,y+.12,.34,false);
+    const ps=faces(-PEN,PEN,-PEN,PEN); box(-PEN,PEN,-PEN,PEN,y+.12,Y3+off,INK);
+    for(const f of ps) if(f.vis) for(let i=0;i<5;i++){ const u=.04+i*.188, q=quad(f,u,u+.168,y+.2,Y3+off-.06), g=ctx.createLinearGradient(0,q[3][1],0,q[0][1]); g.addColorStop(0,rgb(WARM[2],1)); g.addColorStop(1,rgb(WARM[3],.88)); poly(q,g); poly([q[3],[(q[3][0]+q[2][0])/2,(q[3][1]+q[2][1])/2],q[0]],'rgba(255,255,255,.26)'); }
+    [[-1.95,-1.95],[1.95,-1.95],[1.95,1.95],[-1.95,1.95]].map(([x,z])=>({x,z,f:()=>bush(x,z,y+.12,.2,CROWNS[0])})).sort((a,b)=>(b.x*sa+b.z*ca)-(a.x*sa+a.z*ca)).forEach(o=>o.f());
+    parapet(fs,y+.12,.34,true);
+    const r=PEN+.32, ry=Y3+off; box(-r,r,-r,r,ry,ry+.2,RED,[190,0,26]); const u=[[-.95,-.5,-.6,.1],[.25,.95,.2,.8]].sort((a,b)=>(b[0]*sa+b[2]*ca)-(a[0]*sa+a[2]*ca)); u.forEach(v=>box(v[0],v[1],v[2],v[3],ry+.2,ry+.48,LIGHT,WHITE));
+    const t=proj(0,TOP-.25+off,0); seg(proj(0,ry+.2,0),t,rgb(LIGHT,1),Math.max(1,U*.06)); seg(proj(-.28,ry+.85,0),proj(.28,ry+.85,0),rgb(LIGHT,1),Math.max(.8,U*.04));
+    glow(t,U*.55,'255,60,80',.25+.6*blink); ctx.fillStyle='#FF3B52'; ctx.beginPath(); ctx.arc(t[0],t[1],Math.max(1.2,U*.085),0,7); ctx.fill(); }
+  function frame(t,a){
+    T=t; ca=Math.cos(a); sa=Math.sin(a); ctx.clearRect(0,0,W,H);
+    const step=(i,fn)=>{ const k=reduce?1:Math.min(1,Math.max(0,(t-.15-i*.1)/.45)); if(k<=0) return; ctx.globalAlpha=k; fn((1-(1-Math.pow(1-k,3)))*2.2); ctx.globalAlpha=1; };
+    const pf=faces(-PH,PH,-PH,PH), tf=faces(-TH,TH,-TH,TH);
+    site(); step(0,()=>split(YARD,pf,PH,false)); step(1,podium); step(2,()=>{ parapet(pf,Y1,.32,false); split(TERR,tf,TH,false); });
+    for(let n=0;n<NF;n++) step(3+n,o=>floor(n,o));
+    step(3+NF,o=>roof(o,.5+.5*Math.sin(t*2.4)));
+    step(3,()=>{ split(TERR,tf,TH,true); parapet(pf,Y1,.32,true); }); step(1,()=>split(YARD,pf,PH,true)); }
+  let ang=.7, t=0, last=0, running=false, pending=false;
+  function loop(now){ pending=false; if(!running) return; const dt=Math.min(.05,(now-last)/1000); last=now; t+=dt; ang+=dt*.16; frame(t,ang); schedule(); }
   function schedule(){ if(pending) return; pending=true; requestAnimationFrame(loop); }
   function start(){ if(running||reduce) return; running=true; last=performance.now(); schedule(); }
   function stop(){ running=false; }
-  function redraw(){ size(); fit(); if(reduce) frame(performance.now()); }
+  function redraw(){ size(); frame(reduce?9:t,ang); }
   redraw(); addEventListener('resize',redraw);
-  if(reduce){ frame(performance.now()); return; }
+  if(reduce) return;
   if('IntersectionObserver' in window){ new IntersectionObserver(es=>es.forEach(e=>e.isIntersecting?start():stop())).observe(cv); } else start();
   document.addEventListener('visibilitychange',()=>document.hidden?stop():start());
 })();
